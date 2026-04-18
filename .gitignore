@@ -1,0 +1,44 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+.env/
+.envrc
+.python-version
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# TensorFlow / model artifacts
+models/
+*.keras
+*.h5
+*.ckpt*
+checkpoint
+
+# Data
+/data/
+
+# Streamlit
+.streamlit/
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db
+
+dataset/

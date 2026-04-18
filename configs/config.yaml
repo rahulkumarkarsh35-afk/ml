@@ -1,0 +1,25 @@
+dataset:
+  root: "./dataset"
+  num_classes: 38
+  image_size: 224
+  batch_size: 32
+  num_workers: 4
+
+training:
+  epochs: 30
+  lr: 0.0003
+  weight_decay: 1e-4
+  label_smoothing: 0.1
+  gradient_clip: 5.0
+  early_stopping: 10
+
+model:
+  backbone: "efficientnet_b0"
+  pretrained: true
+  freeze_backbone: false
+  partial_finetune: false
+  dropout: 0.4
+
+device: "cuda"
+
+seed: 42
