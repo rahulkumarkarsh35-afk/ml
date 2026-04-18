@@ -2,7 +2,15 @@ import torch
 import numpy as np
 import cv2
 import torch.nn.functional as F
+import os
+
 from models.efficientnet_model import EfficientNetClassifier
+
+# visualization modules
+from visualization.gradcam import GradCAM, save_gradcam
+from visualization.contour_segmentation import extract_regions
+from visualization.feature_maps import visualize_feature_maps
+
 
 # -----------------------------
 # PlantVillage Classes
@@ -48,18 +56,39 @@ CLASSES = [
 "Tomato___healthy"
 ]
 
+
 # -----------------------------
 # Device
 # -----------------------------
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+
 # -----------------------------
 # Load Model
 # -----------------------------
 model = EfficientNetClassifier(num_classes=len(CLASSES))
-model.load_state_dict(torch.load("outputs/model.pth", map_location=device))
+
+model.load_state_dict(
+    torch.load("outputs/model.pth", map_location=device)
+)
+
 model.to(device)
 model.eval()
+
+
+# -----------------------------
+# GradCAM Setup
+# -----------------------------
+target_layer = model.model.features[-1]
+
+gradcam = GradCAM(model, target_layer)
+
+
+# -----------------------------
+# Output Directories
+# -----------------------------
+os.makedirs("outputs/plots", exist_ok=True)
+os.makedirs("outputs/feature_maps", exist_ok=True)
 
 
 # -----------------------------
@@ -68,47 +97,16 @@ model.eval()
 def preprocess(image):
 
     img = cv2.resize(image, (224, 224))
+
     img = img.astype(np.float32) / 255.0
 
     tensor = torch.from_numpy(img).permute(2,0,1)
+
     tensor = tensor.unsqueeze(0)
+
     tensor = tensor.to(device)
 
     return tensor
-
-
-# -----------------------------
-# Heatmap generation
-# -----------------------------
-def generate_heatmap(image):
-
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
-    heatmap = cv2.applyColorMap(gray, cv2.COLORMAP_JET)
-
-    heatmap = cv2.addWeighted(image, 0.6, heatmap, 0.4, 0)
-
-    return heatmap
-
-
-# -----------------------------
-# Contour detection
-# -----------------------------
-def generate_contour(image):
-
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-
-    blur = cv2.GaussianBlur(gray, (5,5), 0)
-
-    edges = cv2.Canny(blur, 50, 150)
-
-    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
-    contour_img = image.copy()
-
-    cv2.drawContours(contour_img, contours, -1, (0,255,0), 2)
-
-    return contour_img
 
 
 # -----------------------------
@@ -116,14 +114,22 @@ def generate_contour(image):
 # -----------------------------
 def predict(image):
 
+    # ensure uint8 image
+    image = np.clip(image, 0, 255).astype("uint8")
+
     tensor = preprocess(image)
 
+    # -----------------------------
+    # Model Prediction
+    # -----------------------------
     with torch.no_grad():
+
         output = model(tensor)
 
     probs = F.softmax(output, dim=1)
 
     pred_index = torch.argmax(probs).item()
+
     pred_class = CLASSES[pred_index]
 
     prob_dict = {
@@ -131,7 +137,45 @@ def predict(image):
         for i in range(len(CLASSES))
     }
 
-    heatmap = generate_heatmap(image)
-    contour_img = generate_contour(image)
+    image_resized = cv2.resize(image, (224,224))
 
-    return pred_class, prob_dict, heatmap, contour_img
+
+    # -----------------------------
+    # GradCAM Visualization
+    # -----------------------------
+    heatmap = gradcam.generate(tensor, pred_index)
+
+    save_gradcam(
+        image_resized,
+        heatmap,
+        "outputs/plots/gradcam.png"
+    )
+
+    heatmap_img = cv2.imread("outputs/plots/gradcam.png")
+
+
+    # -----------------------------
+    # Contour Segmentation
+    # -----------------------------
+    contour_img = extract_regions(image_resized, heatmap)
+
+    cv2.imwrite(
+        "outputs/plots/contours.png",
+        contour_img
+    )
+
+
+    # -----------------------------
+    # Feature Map Visualization
+    # -----------------------------
+    visualize_feature_maps(
+        model,
+        preprocess(image_resized).squeeze(0),
+        layer=model.model.features[0]
+    )
+
+
+    # -----------------------------
+    # Return Results (for Gradio UI)
+    # -----------------------------
+    return pred_class, prob_dict, heatmap_img, contour_img
